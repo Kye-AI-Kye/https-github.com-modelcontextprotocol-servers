@@ -1,0 +1,81 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: mcp-config
+  namespace: mcp-servers
+  labels:
+    app: mcp-servers
+    component: config
+data:
+  # Application configuration
+  log_level: "info"
+  node_env: "production"
+
+  # Database configuration
+  db_host: "postgres-service.database.svc.cluster.local"
+  db_port: "5432"
+  db_name: "mcp"
+  db_pool_min: "2"
+  db_pool_max: "10"
+
+  # Cache configuration
+  redis_host: "redis-service.cache.svc.cluster.local"
+  redis_port: "6379"
+
+  # API configuration
+  rate_limit: "100"
+  request_timeout: "30000"
+
+  # Server configuration
+  max_connections: "1000"
+  keepalive_timeout: "65"
+
+  # Feature flags
+  enable_metrics: "true"
+  enable_tracing: "true"
+  enable_debug: "false"
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: mcp-nginx-config
+  namespace: mcp-servers
+  labels:
+    app: mcp-servers
+    component: nginx
+data:
+  nginx.conf: |
+    user nginx;
+    worker_processes auto;
+    error_log /var/log/nginx/error.log warn;
+    pid /var/run/nginx.pid;
+
+    events {
+        worker_connections 1024;
+    }
+
+    http {
+        include /etc/nginx/mime.types;
+        default_type application/octet-stream;
+
+        log_format main '$remote_addr - $remote_user [$time_local] "$request" '
+                        '$status $body_bytes_sent "$http_referer" '
+                        '"$http_user_agent" "$http_x_forwarded_for"';
+
+        access_log /var/log/nginx/access.log main;
+
+        sendfile on;
+        tcp_nopush on;
+        tcp_nodelay on;
+        keepalive_timeout 65;
+        types_hash_max_size 2048;
+
+        gzip on;
+        gzip_vary on;
+        gzip_proxied any;
+        gzip_comp_level 6;
+        gzip_types text/plain text/css text/xml text/javascript
+                   application/json application/javascript application/xml+rss;
+
+        include /etc/nginx/conf.d/*.conf;
+    }

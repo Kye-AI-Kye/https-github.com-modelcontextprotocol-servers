@@ -1,0 +1,29 @@
+{
+  "version": "1.0.0",
+  "repository": {
+    "name": "",
+    "type": "auto-detect",
+    "root": "${REPO_ROOT}"
+  },
+  "mcp": {
+    "inheritGlobal": true,
+    "configPriority": [
+      "local",
+      "repository",
+      "global"
+    ],
+    "enabledServers": [],
+    "disabledServers": []
+  },
+  "settings": {
+    "autoDetectServers": true,
+    "loadLocalConfig": true,
+    "logLevel": "info",
+    "logDir": ".mcp/logs"
+  },
+  "paths": {
+    "workspaceRoot": "${REPO_ROOT}",
+    "mcpConfig": ".mcp",
+    "globalMcp": "${MCP_HOME}"
+  }
+}

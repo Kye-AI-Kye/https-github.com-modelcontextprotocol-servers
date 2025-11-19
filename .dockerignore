@@ -1,0 +1,122 @@
+# Git files
+.git
+.gitignore
+.gitattributes
+
+# CI/CD
+.github
+.gitlab-ci.yml
+.travis.yml
+circle.yml
+.circleci
+
+# Documentation
+*.md
+!README.md
+docs/
+*.pdf
+
+# IDE and Editor files
+.vscode
+.idea
+*.swp
+*.swo
+*~
+.DS_Store
+*.sublime-*
+.editorconfig
+
+# Node.js
+node_modules/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+lerna-debug.log*
+.pnpm-debug.log*
+.npm
+.yarn
+.pnp.*
+
+# Testing
+coverage/
+.nyc_output/
+*.test.ts
+*.test.js
+*.spec.ts
+*.spec.js
+__tests__/
+__mocks__/
+test/
+tests/
+.jest/
+
+# Build artifacts
+dist/
+build/
+out/
+*.tsbuildinfo
+.cache
+
+# Environment and configuration
+.env
+.env.*
+!.env.example
+*.local
+.envrc
+
+# Docker
+docker-compose.override.yml
+Dockerfile*
+.dockerignore
+docker/
+
+# Kubernetes
+kubernetes/
+k8s/
+*.yaml
+!package.yaml
+
+# Logs
+logs/
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# Temporary files
+tmp/
+temp/
+*.tmp
+*.bak
+*.swp
+
+# OS files
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Security
+*.pem
+*.key
+*.cert
+*.crt
+secrets/
+
+# Development tools
+.husky/
+.commitlintrc*
+.prettierrc*
+.eslintrc*
+.stylelintrc*
+
+# Scripts (keep only production scripts)
+scripts/
+!scripts/start.sh
+!scripts/migrate.sh
+
+# Misc
+.versionrc
+CHANGELOG.md
+LICENSE
+CONTRIBUTING.md
+TODO.md

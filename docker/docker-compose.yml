@@ -1,0 +1,168 @@
+version: '3.9'
+
+services:
+  # Base MCP server configuration
+  mcp-server-base:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile.production
+      args:
+        NODE_ENV: production
+    image: mcp-server:latest
+    restart: unless-stopped
+    networks:
+      - mcp-network
+    environment:
+      - NODE_ENV=production
+      - LOG_LEVEL=${LOG_LEVEL:-info}
+      - PORT=3000
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/health-check"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+    deploy:
+      resources:
+        limits:
+          cpus: '1'
+          memory: 512M
+        reservations:
+          cpus: '0.5'
+          memory: 256M
+
+  # Example: Filesystem MCP Server
+  mcp-filesystem:
+    extends: mcp-server-base
+    container_name: mcp-filesystem
+    build:
+      context: ..
+      dockerfile: src/filesystem/Dockerfile
+    environment:
+      - SERVER_NAME=filesystem
+      - ALLOWED_PATHS=/data
+    volumes:
+      - ./data:/data:ro
+    ports:
+      - "3001:3000"
+
+  # Example: Database MCP Server
+  mcp-database:
+    extends: mcp-server-base
+    container_name: mcp-database
+    build:
+      context: ..
+      dockerfile: src/database/Dockerfile
+    environment:
+      - SERVER_NAME=database
+      - DB_HOST=${DB_HOST:-postgres}
+      - DB_PORT=${DB_PORT:-5432}
+      - DB_NAME=${DB_NAME:-mcp}
+      - DB_USER=${DB_USER:-mcp}
+      - DB_PASSWORD=${DB_PASSWORD:-changeme}
+    ports:
+      - "3002:3000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  # Example: API MCP Server
+  mcp-api:
+    extends: mcp-server-base
+    container_name: mcp-api
+    build:
+      context: ..
+      dockerfile: src/api/Dockerfile
+    environment:
+      - SERVER_NAME=api
+      - API_KEY=${API_KEY}
+      - RATE_LIMIT=${RATE_LIMIT:-100}
+    ports:
+      - "3003:3000"
+
+  # PostgreSQL database (if needed)
+  postgres:
+    image: postgres:16-alpine
+    container_name: mcp-postgres
+    restart: unless-stopped
+    networks:
+      - mcp-network
+    environment:
+      - POSTGRES_DB=${DB_NAME:-mcp}
+      - POSTGRES_USER=${DB_USER:-mcp}
+      - POSTGRES_PASSWORD=${DB_PASSWORD:-changeme}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USER:-mcp}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  # Redis cache (if needed)
+  redis:
+    image: redis:7-alpine
+    container_name: mcp-redis
+    restart: unless-stopped
+    networks:
+      - mcp-network
+    command: redis-server --appendonly yes
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  # Nginx reverse proxy
+  nginx:
+    image: nginx:alpine
+    container_name: mcp-nginx
+    restart: unless-stopped
+    networks:
+      - mcp-network
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./nginx/conf.d:/etc/nginx/conf.d:ro
+      - ./nginx/ssl:/etc/nginx/ssl:ro
+    depends_on:
+      - mcp-filesystem
+      - mcp-database
+      - mcp-api
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+networks:
+  mcp-network:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.20.0.0/16
+
+volumes:
+  postgres-data:
+    driver: local
+  redis-data:
+    driver: local

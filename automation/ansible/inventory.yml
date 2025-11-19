@@ -1,0 +1,247 @@
+---
+##############################################################################
+# MCP Servers - Ansible Inventory
+# Description: Inventory configuration for MCP server deployments
+##############################################################################
+
+##############################################################################
+# Development Environment
+##############################################################################
+
+dev:
+  hosts:
+    dev-server-01:
+      ansible_host: 10.0.1.10
+      ansible_user: ubuntu
+      ansible_ssh_private_key_file: ~/.ssh/mcp-dev.pem
+
+  vars:
+    deploy_environment: dev
+    app_port: 3000
+    use_nginx: false
+    run_build: true
+    git_branch: develop
+
+##############################################################################
+# Staging Environment
+##############################################################################
+
+staging:
+  hosts:
+    staging-server-01:
+      ansible_host: staging.example.com
+      ansible_user: ubuntu
+      ansible_ssh_private_key_file: ~/.ssh/mcp-staging.pem
+
+    staging-server-02:
+      ansible_host: 10.0.2.11
+      ansible_user: ubuntu
+      ansible_ssh_private_key_file: ~/.ssh/mcp-staging.pem
+
+  vars:
+    deploy_environment: staging
+    app_port: 3000
+    use_nginx: true
+    run_build: true
+    git_branch: main
+    nginx_domain: staging-mcp.example.com
+
+##############################################################################
+# Production Environment
+##############################################################################
+
+production:
+  hosts:
+    prod-server-01:
+      ansible_host: prod-01.example.com
+      ansible_user: ubuntu
+      ansible_ssh_private_key_file: ~/.ssh/mcp-prod.pem
+      server_role: primary
+
+    prod-server-02:
+      ansible_host: prod-02.example.com
+      ansible_user: ubuntu
+      ansible_ssh_private_key_file: ~/.ssh/mcp-prod.pem
+      server_role: secondary
+
+    prod-server-03:
+      ansible_host: prod-03.example.com
+      ansible_user: ubuntu
+      ansible_ssh_private_key_file: ~/.ssh/mcp-prod.pem
+      server_role: secondary
+
+  vars:
+    deploy_environment: production
+    app_port: 3000
+    use_nginx: true
+    run_build: true
+    git_branch: main
+    nginx_domain: mcp.example.com
+    enable_ssl: true
+
+##############################################################################
+# Group Variables for All MCP Servers
+##############################################################################
+
+all:
+  children:
+    mcp_servers:
+      children:
+        dev:
+        staging:
+        production:
+
+  vars:
+    # Application configuration
+    project_name: mcp-servers
+    project_dir: /opt/mcp-servers
+    node_version: "20.x"
+
+    # Git configuration
+    git_repository: https://github.com/modelcontextprotocol/servers.git
+
+    # Application settings
+    app_user: ubuntu
+    app_port: 3000
+
+    # Feature flags
+    use_nginx: false
+    enable_monitoring: true
+    enable_logging: true
+    run_build: true
+
+    # Security settings
+    enable_firewall: true
+    enable_fail2ban: true
+
+    # Ansible connection settings
+    ansible_python_interpreter: /usr/bin/python3
+    ansible_ssh_common_args: '-o StrictHostKeyChecking=no'
+
+##############################################################################
+# Cloud Providers
+##############################################################################
+
+aws:
+  hosts:
+    ec2-instance-01:
+      ansible_host: ec2-3-123-45-67.compute-1.amazonaws.com
+      ansible_user: ubuntu
+      cloud_provider: aws
+      instance_type: t3.medium
+      region: us-east-1
+
+  vars:
+    deploy_environment: production
+    cloud_provider: aws
+
+azure:
+  hosts:
+    azure-vm-01:
+      ansible_host: mcp-vm.eastus.cloudapp.azure.com
+      ansible_user: azureuser
+      cloud_provider: azure
+      vm_size: Standard_B2s
+      region: eastus
+
+  vars:
+    deploy_environment: production
+    cloud_provider: azure
+    ansible_python_interpreter: /usr/bin/python3
+
+gcp:
+  hosts:
+    gcp-instance-01:
+      ansible_host: 35.123.45.67
+      ansible_user: ubuntu
+      cloud_provider: gcp
+      machine_type: e2-medium
+      region: us-central1
+
+  vars:
+    deploy_environment: production
+    cloud_provider: gcp
+
+##############################################################################
+# Docker Hosts
+##############################################################################
+
+docker:
+  hosts:
+    docker-host-01:
+      ansible_host: docker.example.com
+      ansible_user: ubuntu
+      container_runtime: docker
+
+  vars:
+    deploy_method: docker
+    docker_image: ghcr.io/modelcontextprotocol/servers:latest
+    docker_network: mcp-network
+
+##############################################################################
+# Kubernetes Clusters
+##############################################################################
+
+kubernetes:
+  hosts:
+    k8s-master:
+      ansible_host: k8s-master.example.com
+      ansible_user: ubuntu
+      node_type: master
+
+    k8s-worker-01:
+      ansible_host: k8s-worker-01.example.com
+      ansible_user: ubuntu
+      node_type: worker
+
+    k8s-worker-02:
+      ansible_host: k8s-worker-02.example.com
+      ansible_user: ubuntu
+      node_type: worker
+
+  vars:
+    deploy_method: kubernetes
+    k8s_namespace: mcp-servers
+    k8s_replicas: 3
+
+##############################################################################
+# Load Balancers
+##############################################################################
+
+load_balancers:
+  hosts:
+    lb-01:
+      ansible_host: lb-01.example.com
+      ansible_user: ubuntu
+      lb_type: nginx
+
+    lb-02:
+      ansible_host: lb-02.example.com
+      ansible_user: ubuntu
+      lb_type: haproxy
+
+  vars:
+    backend_servers:
+      - prod-server-01
+      - prod-server-02
+      - prod-server-03
+
+##############################################################################
+# Monitoring Servers
+##############################################################################
+
+monitoring:
+  hosts:
+    prometheus:
+      ansible_host: prometheus.example.com
+      ansible_user: ubuntu
+      monitoring_type: prometheus
+
+    grafana:
+      ansible_host: grafana.example.com
+      ansible_user: ubuntu
+      monitoring_type: grafana
+
+  vars:
+    scrape_interval: 15s
+    retention_days: 30

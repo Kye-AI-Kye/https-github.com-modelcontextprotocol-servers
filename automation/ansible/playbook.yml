@@ -1,0 +1,376 @@
+---
+##############################################################################
+# MCP Servers - Ansible Playbook
+# Description: Configuration management and deployment for MCP servers
+##############################################################################
+
+- name: Deploy MCP Servers
+  hosts: mcp_servers
+  become: yes
+  gather_facts: yes
+
+  vars:
+    project_name: mcp-servers
+    project_dir: "/opt/{{ project_name }}"
+    node_version: "20.x"
+    app_user: "{{ ansible_user | default('ubuntu') }}"
+    app_port: 3000
+    environment: "{{ deploy_environment | default('production') }}"
+
+  pre_tasks:
+    - name: Display deployment information
+      debug:
+        msg: |
+          Deploying {{ project_name }} to {{ inventory_hostname }}
+          Environment: {{ environment }}
+          User: {{ app_user }}
+          Directory: {{ project_dir }}
+
+    - name: Update apt cache
+      apt:
+        update_cache: yes
+        cache_valid_time: 3600
+      when: ansible_os_family == "Debian"
+
+  tasks:
+    ##########################################################################
+    # System Setup
+    ##########################################################################
+
+    - name: Install system dependencies
+      apt:
+        name:
+          - curl
+          - git
+          - build-essential
+          - vim
+          - htop
+          - ufw
+          - fail2ban
+          - unattended-upgrades
+        state: present
+      when: ansible_os_family == "Debian"
+
+    - name: Configure unattended upgrades
+      copy:
+        dest: /etc/apt/apt.conf.d/50unattended-upgrades
+        content: |
+          Unattended-Upgrade::Allowed-Origins {
+              "${distro_id}:${distro_codename}-security";
+          };
+          Unattended-Upgrade::AutoFixInterruptedDpkg "true";
+          Unattended-Upgrade::Remove-Unused-Dependencies "true";
+          Unattended-Upgrade::Automatic-Reboot "false";
+
+    ##########################################################################
+    # Node.js Installation
+    ##########################################################################
+
+    - name: Add NodeSource GPG key
+      apt_key:
+        url: https://deb.nodesource.com/gpgkey/nodesource.gpg.key
+        state: present
+
+    - name: Add NodeSource repository
+      apt_repository:
+        repo: "deb https://deb.nodesource.com/node_{{ node_version }} {{ ansible_distribution_release }} main"
+        state: present
+
+    - name: Install Node.js
+      apt:
+        name: nodejs
+        state: present
+        update_cache: yes
+
+    - name: Verify Node.js installation
+      command: node --version
+      register: node_version_output
+      changed_when: false
+
+    - name: Display Node.js version
+      debug:
+        msg: "Node.js version: {{ node_version_output.stdout }}"
+
+    ##########################################################################
+    # Application User Setup
+    ##########################################################################
+
+    - name: Create application group
+      group:
+        name: "{{ app_user }}"
+        state: present
+
+    - name: Create application user
+      user:
+        name: "{{ app_user }}"
+        group: "{{ app_user }}"
+        shell: /bin/bash
+        home: "/home/{{ app_user }}"
+        create_home: yes
+
+    ##########################################################################
+    # Application Deployment
+    ##########################################################################
+
+    - name: Create project directory
+      file:
+        path: "{{ project_dir }}"
+        state: directory
+        owner: "{{ app_user }}"
+        group: "{{ app_user }}"
+        mode: '0755'
+
+    - name: Clone or update repository
+      git:
+        repo: "{{ git_repository | default('https://github.com/modelcontextprotocol/servers.git') }}"
+        dest: "{{ project_dir }}"
+        version: "{{ git_branch | default('main') }}"
+        force: yes
+      become_user: "{{ app_user }}"
+      when: git_repository is defined
+
+    - name: Copy application files (if not using git)
+      synchronize:
+        src: "{{ local_app_path }}/"
+        dest: "{{ project_dir }}/"
+        delete: yes
+        rsync_opts:
+          - "--exclude=node_modules"
+          - "--exclude=.git"
+      when: local_app_path is defined and git_repository is not defined
+
+    - name: Set ownership of application files
+      file:
+        path: "{{ project_dir }}"
+        owner: "{{ app_user }}"
+        group: "{{ app_user }}"
+        recurse: yes
+
+    - name: Install npm dependencies
+      npm:
+        path: "{{ project_dir }}"
+        production: yes
+        state: present
+      become_user: "{{ app_user }}"
+
+    - name: Build application
+      command: npm run build
+      args:
+        chdir: "{{ project_dir }}"
+      become_user: "{{ app_user }}"
+      when: run_build | default(true)
+      ignore_errors: yes
+
+    ##########################################################################
+    # Configuration Files
+    ##########################################################################
+
+    - name: Create environment file
+      template:
+        src: templates/env.j2
+        dest: "{{ project_dir }}/.env"
+        owner: "{{ app_user }}"
+        group: "{{ app_user }}"
+        mode: '0600'
+
+    - name: Create application config
+      template:
+        src: templates/config.json.j2
+        dest: "{{ project_dir }}/config/production.json"
+        owner: "{{ app_user }}"
+        group: "{{ app_user }}"
+        mode: '0644'
+
+    ##########################################################################
+    # Systemd Service
+    ##########################################################################
+
+    - name: Create systemd service file
+      template:
+        src: templates/systemd.service.j2
+        dest: "/etc/systemd/system/{{ project_name }}.service"
+        mode: '0644'
+      notify:
+        - Reload systemd
+        - Restart application
+
+    - name: Enable and start service
+      systemd:
+        name: "{{ project_name }}"
+        enabled: yes
+        state: started
+        daemon_reload: yes
+
+    ##########################################################################
+    # Firewall Configuration
+    ##########################################################################
+
+    - name: Configure UFW defaults
+      ufw:
+        direction: "{{ item.direction }}"
+        policy: "{{ item.policy }}"
+      loop:
+        - { direction: 'incoming', policy: 'deny' }
+        - { direction: 'outgoing', policy: 'allow' }
+
+    - name: Allow SSH
+      ufw:
+        rule: allow
+        port: '22'
+        proto: tcp
+
+    - name: Allow application port
+      ufw:
+        rule: allow
+        port: "{{ app_port }}"
+        proto: tcp
+
+    - name: Enable UFW
+      ufw:
+        state: enabled
+
+    ##########################################################################
+    # Nginx Reverse Proxy (Optional)
+    ##########################################################################
+
+    - name: Install Nginx
+      apt:
+        name: nginx
+        state: present
+      when: use_nginx | default(false)
+
+    - name: Configure Nginx
+      template:
+        src: templates/nginx.conf.j2
+        dest: "/etc/nginx/sites-available/{{ project_name }}"
+      when: use_nginx | default(false)
+      notify: Reload nginx
+
+    - name: Enable Nginx site
+      file:
+        src: "/etc/nginx/sites-available/{{ project_name }}"
+        dest: "/etc/nginx/sites-enabled/{{ project_name }}"
+        state: link
+      when: use_nginx | default(false)
+      notify: Reload nginx
+
+    ##########################################################################
+    # Monitoring and Logging
+    ##########################################################################
+
+    - name: Create log directory
+      file:
+        path: "/var/log/{{ project_name }}"
+        state: directory
+        owner: "{{ app_user }}"
+        group: "{{ app_user }}"
+        mode: '0755'
+
+    - name: Configure logrotate
+      template:
+        src: templates/logrotate.j2
+        dest: "/etc/logrotate.d/{{ project_name }}"
+        mode: '0644'
+
+    - name: Install monitoring tools
+      apt:
+        name:
+          - htop
+          - iotop
+          - nethogs
+        state: present
+
+    ##########################################################################
+    # Health Check
+    ##########################################################################
+
+    - name: Wait for application to start
+      wait_for:
+        port: "{{ app_port }}"
+        delay: 5
+        timeout: 60
+
+    - name: Health check
+      uri:
+        url: "http://localhost:{{ app_port }}/health"
+        status_code: 200
+      retries: 3
+      delay: 5
+      register: health_check
+      until: health_check.status == 200
+      ignore_errors: yes
+
+    - name: Display health check result
+      debug:
+        msg: "Health check {{ 'passed' if health_check.status == 200 else 'failed' }}"
+
+  post_tasks:
+    - name: Display deployment summary
+      debug:
+        msg: |
+          Deployment completed successfully!
+          Application: {{ project_name }}
+          Environment: {{ environment }}
+          URL: http://{{ inventory_hostname }}:{{ app_port }}
+          Service: systemctl status {{ project_name }}
+          Logs: journalctl -u {{ project_name }} -f
+
+  handlers:
+    - name: Reload systemd
+      systemd:
+        daemon_reload: yes
+
+    - name: Restart application
+      systemd:
+        name: "{{ project_name }}"
+        state: restarted
+
+    - name: Reload nginx
+      systemd:
+        name: nginx
+        state: reloaded
+
+##############################################################################
+# Rollback Playbook
+##############################################################################
+
+- name: Rollback MCP Servers
+  hosts: mcp_servers
+  become: yes
+  tags: rollback
+
+  vars:
+    project_name: mcp-servers
+    project_dir: "/opt/{{ project_name }}"
+    app_user: ubuntu
+
+  tasks:
+    - name: Stop application service
+      systemd:
+        name: "{{ project_name }}"
+        state: stopped
+
+    - name: Restore previous version
+      command: git checkout {{ rollback_version | default('HEAD~1') }}
+      args:
+        chdir: "{{ project_dir }}"
+      become_user: "{{ app_user }}"
+
+    - name: Install dependencies
+      npm:
+        path: "{{ project_dir }}"
+        production: yes
+        state: present
+      become_user: "{{ app_user }}"
+
+    - name: Start application service
+      systemd:
+        name: "{{ project_name }}"
+        state: started
+
+    - name: Verify rollback
+      uri:
+        url: "http://localhost:{{ app_port | default(3000) }}/health"
+        status_code: 200
+      retries: 3
+      delay: 5

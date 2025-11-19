@@ -1,0 +1,68 @@
+version: '3.8'
+
+services:
+  api-gateway:
+    build: ./api-gateway
+    ports:
+      - "8000:8000"
+    environment:
+      - USER_SERVICE_URL=http://user-service:3001
+      - FILE_SERVICE_URL=http://file-service:3002
+      - ANALYTICS_SERVICE_URL=http://analytics-service:3003
+    depends_on:
+      - user-service
+      - file-service
+      - analytics-service
+
+  user-service:
+    build: ./user-service
+    ports:
+      - "3001:3001"
+    environment:
+      - DATABASE_URL=postgresql://postgres:password@postgres:5432/users
+      - MCP_DATABASE_ENABLED=true
+    depends_on:
+      - postgres
+
+  file-service:
+    build: ./file-service
+    ports:
+      - "3002:3002"
+    environment:
+      - MCP_FILESYSTEM_PATH=/data
+    volumes:
+      - file-data:/data
+
+  analytics-service:
+    build: ./analytics-service
+    ports:
+      - "3003:3003"
+    environment:
+      - DATABASE_URL=postgresql://postgres:password@postgres:5432/analytics
+    depends_on:
+      - postgres
+
+  notification-service:
+    build: ./notification-service
+    ports:
+      - "3004:3004"
+    environment:
+      - SLACK_TOKEN=${SLACK_TOKEN}
+      - MCP_SLACK_ENABLED=true
+
+  postgres:
+    image: postgres:14-alpine
+    environment:
+      - POSTGRES_PASSWORD=password
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+
+  rabbitmq:
+    image: rabbitmq:3-management
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+
+volumes:
+  postgres-data:
+  file-data:

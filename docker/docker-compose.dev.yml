@@ -1,0 +1,169 @@
+version: '3.9'
+
+services:
+  # Development MCP Server
+  mcp-dev:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile.development
+      args:
+        NODE_ENV: development
+    image: mcp-server:dev
+    container_name: mcp-dev
+    restart: unless-stopped
+    networks:
+      - mcp-network
+    environment:
+      - NODE_ENV=development
+      - DEBUG=mcp:*
+      - LOG_LEVEL=debug
+      - PORT=3000
+      - CHOKIDAR_USEPOLLING=true
+    volumes:
+      # Mount source code for hot-reload
+      - ../src:/app/src:cached
+      - ../package.json:/app/package.json:cached
+      - ../tsconfig.json:/app/tsconfig.json:cached
+      - ../pnpm-lock.yaml:/app/pnpm-lock.yaml:cached
+      # Named volumes for node_modules (better performance)
+      - node_modules:/app/node_modules
+      # Cache directories
+      - ../.cache:/app/.cache
+    ports:
+      - "3000:3000"
+      - "9229:9229"  # Node.js debugger
+    stdin_open: true
+    tty: true
+    command: ["nodemon", "--inspect=0.0.0.0:9229", "--watch", "src", "--ext", "ts", "--exec", "ts-node", "src/index.ts"]
+
+  # Filesystem server (development)
+  mcp-filesystem-dev:
+    extends: mcp-dev
+    container_name: mcp-filesystem-dev
+    environment:
+      - SERVER_NAME=filesystem
+      - ALLOWED_PATHS=/data,/tmp
+    volumes:
+      - ../src/filesystem:/app/src:cached
+      - ./data:/data
+      - ./tmp:/tmp
+    ports:
+      - "3001:3000"
+      - "9230:9229"
+
+  # Database server (development)
+  mcp-database-dev:
+    extends: mcp-dev
+    container_name: mcp-database-dev
+    environment:
+      - SERVER_NAME=database
+      - DB_HOST=postgres-dev
+      - DB_PORT=5432
+      - DB_NAME=mcp_dev
+      - DB_USER=mcp_dev
+      - DB_PASSWORD=dev_password
+    volumes:
+      - ../src/database:/app/src:cached
+    ports:
+      - "3002:3000"
+      - "9231:9229"
+    depends_on:
+      postgres-dev:
+        condition: service_healthy
+
+  # API server (development)
+  mcp-api-dev:
+    extends: mcp-dev
+    container_name: mcp-api-dev
+    environment:
+      - SERVER_NAME=api
+      - API_KEY=dev_api_key_12345
+      - RATE_LIMIT=1000
+    volumes:
+      - ../src/api:/app/src:cached
+    ports:
+      - "3003:3000"
+      - "9232:9229"
+
+  # PostgreSQL for development
+  postgres-dev:
+    image: postgres:16-alpine
+    container_name: mcp-postgres-dev
+    restart: unless-stopped
+    networks:
+      - mcp-network
+    environment:
+      - POSTGRES_DB=mcp_dev
+      - POSTGRES_USER=mcp_dev
+      - POSTGRES_PASSWORD=dev_password
+      - POSTGRES_HOST_AUTH_METHOD=trust
+    volumes:
+      - postgres-dev-data:/var/lib/postgresql/data
+      - ../scripts/sql:/docker-entrypoint-initdb.d:ro
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U mcp_dev"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  # Redis for development
+  redis-dev:
+    image: redis:7-alpine
+    container_name: mcp-redis-dev
+    restart: unless-stopped
+    networks:
+      - mcp-network
+    command: redis-server --appendonly yes --requirepass dev_password
+    volumes:
+      - redis-dev-data:/data
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "--raw", "incr", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  # Mailhog for email testing
+  mailhog:
+    image: mailhog/mailhog:latest
+    container_name: mcp-mailhog
+    restart: unless-stopped
+    networks:
+      - mcp-network
+    ports:
+      - "1025:1025"  # SMTP
+      - "8025:8025"  # Web UI
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "1m"
+        max-file: "2"
+
+  # Adminer for database management
+  adminer:
+    image: adminer:latest
+    container_name: mcp-adminer
+    restart: unless-stopped
+    networks:
+      - mcp-network
+    ports:
+      - "8080:8080"
+    environment:
+      - ADMINER_DEFAULT_SERVER=postgres-dev
+    depends_on:
+      - postgres-dev
+
+networks:
+  mcp-network:
+    driver: bridge
+
+volumes:
+  node_modules:
+    driver: local
+  postgres-dev-data:
+    driver: local
+  redis-dev-data:
+    driver: local

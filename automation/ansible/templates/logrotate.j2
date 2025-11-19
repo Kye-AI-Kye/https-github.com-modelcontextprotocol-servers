@@ -1,0 +1,13 @@
+/var/log/{{ project_name }}/*.log {
+    daily
+    missingok
+    rotate {{ log_retention_days | default(14) }}
+    compress
+    delaycompress
+    notifempty
+    create 0644 {{ app_user }} {{ app_user }}
+    sharedscripts
+    postrotate
+        systemctl reload {{ project_name }} > /dev/null 2>&1 || true
+    endscript
+}

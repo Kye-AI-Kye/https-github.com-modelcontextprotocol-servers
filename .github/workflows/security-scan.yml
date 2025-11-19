@@ -1,0 +1,461 @@
+name: Security Scanning
+
+on:
+  push:
+    branches: [ main, develop ]
+  pull_request:
+    branches: [ main, develop ]
+  schedule:
+    # Run security scans daily at 3 AM UTC
+    - cron: '0 3 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  security-events: write
+  actions: read
+  pull-requests: write
+
+env:
+  NODE_VERSION: '20.x'
+
+jobs:
+  dependency-scan:
+    name: Dependency Security Scan
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: npm audit
+        run: |
+          npm audit --audit-level=moderate --json > npm-audit.json || true
+          cat npm-audit.json
+        continue-on-error: true
+
+      - name: Parse audit results
+        run: |
+          if [ -f npm-audit.json ]; then
+            VULNERABILITIES=$(node -p "
+              const data = require('./npm-audit.json');
+              const metadata = data.metadata || {};
+              const vulnerabilities = metadata.vulnerabilities || {};
+              JSON.stringify(vulnerabilities, null, 2)
+            ")
+            echo "Vulnerabilities: $VULNERABILITIES"
+          fi
+        continue-on-error: true
+
+      - name: Upload audit results
+        uses: actions/upload-artifact@v3
+        with:
+          name: npm-audit-report
+          path: npm-audit.json
+          retention-days: 30
+
+  snyk-scan:
+    name: Snyk Security Scan
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run Snyk to check for vulnerabilities
+        uses: snyk/actions/node@master
+        env:
+          SNYK_TOKEN: ${{ secrets.SNYK_TOKEN }}
+        with:
+          args: --severity-threshold=low --json-file-output=snyk-report.json
+        continue-on-error: true
+
+      - name: Upload Snyk report
+        uses: actions/upload-artifact@v3
+        with:
+          name: snyk-report
+          path: snyk-report.json
+          retention-days: 30
+        if: always()
+
+      - name: Run Snyk to check for code issues
+        uses: snyk/actions/node@master
+        env:
+          SNYK_TOKEN: ${{ secrets.SNYK_TOKEN }}
+        with:
+          command: code test
+        continue-on-error: true
+
+  codeql-analysis:
+    name: CodeQL Security Analysis
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    strategy:
+      fail-fast: false
+      matrix:
+        language: [ 'javascript', 'typescript' ]
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@v3
+        with:
+          languages: ${{ matrix.language }}
+          queries: security-and-quality
+
+      - name: Autobuild
+        uses: github/codeql-action/autobuild@v3
+
+      - name: Perform CodeQL Analysis
+        uses: github/codeql-action/analyze@v3
+        with:
+          category: "/language:${{matrix.language}}"
+
+  trivy-scan:
+    name: Trivy Vulnerability Scan
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Run Trivy vulnerability scanner in fs mode
+        uses: aquasecurity/trivy-action@master
+        with:
+          scan-type: 'fs'
+          scan-ref: '.'
+          format: 'sarif'
+          output: 'trivy-results.sarif'
+          severity: 'CRITICAL,HIGH,MEDIUM'
+
+      - name: Upload Trivy results to GitHub Security
+        uses: github/codeql-action/upload-sarif@v3
+        with:
+          sarif_file: 'trivy-results.sarif'
+
+      - name: Upload Trivy report
+        uses: actions/upload-artifact@v3
+        with:
+          name: trivy-report
+          path: trivy-results.sarif
+          retention-days: 30
+
+  secret-scan:
+    name: Secret Scanning
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: TruffleHog OSS
+        uses: trufflesecurity/trufflehog@main
+        with:
+          path: ./
+          base: ${{ github.event.repository.default_branch }}
+          head: HEAD
+          extra_args: --debug --only-verified
+
+      - name: Gitleaks scan
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITLEAKS_LICENSE: ${{ secrets.GITLEAKS_LICENSE }}
+
+  license-scan:
+    name: License Compliance Scan
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Check licenses
+        run: |
+          npx license-checker --json --out licenses.json
+          npx license-checker --summary
+        continue-on-error: true
+
+      - name: Validate licenses
+        run: |
+          # Check for prohibited licenses
+          PROHIBITED_LICENSES="GPL-3.0,AGPL-3.0"
+          if npx license-checker --summary | grep -E "$PROHIBITED_LICENSES"; then
+            echo "Prohibited licenses found!"
+            exit 1
+          fi
+        continue-on-error: true
+
+      - name: Upload license report
+        uses: actions/upload-artifact@v3
+        with:
+          name: license-report
+          path: licenses.json
+          retention-days: 30
+
+  sast-scan:
+    name: Static Application Security Testing
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run ESLint security rules
+        run: |
+          npm install --save-dev eslint-plugin-security
+          npx eslint . --ext .js,.ts --plugin security --format json --output-file eslint-security.json || true
+        continue-on-error: true
+
+      - name: SonarCloud Scan
+        uses: SonarSource/sonarcloud-github-action@master
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+        with:
+          args: >
+            -Dsonar.projectKey=${{ github.repository_owner }}_${{ github.event.repository.name }}
+            -Dsonar.organization=${{ github.repository_owner }}
+        continue-on-error: true
+
+      - name: Upload SAST results
+        uses: actions/upload-artifact@v3
+        with:
+          name: sast-results
+          path: eslint-security.json
+          retention-days: 30
+        if: always()
+
+  container-scan:
+    name: Container Security Scan
+    runs-on: ubuntu-latest
+    if: hashFiles('Dockerfile') != ''
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Build Docker image
+        run: docker build -t mcp-servers:test .
+
+      - name: Run Trivy container scan
+        uses: aquasecurity/trivy-action@master
+        with:
+          image-ref: 'mcp-servers:test'
+          format: 'sarif'
+          output: 'trivy-container-results.sarif'
+
+      - name: Upload Trivy container results
+        uses: github/codeql-action/upload-sarif@v3
+        with:
+          sarif_file: 'trivy-container-results.sarif'
+
+      - name: Run Grype container scan
+        uses: anchore/scan-action@v3
+        with:
+          image: 'mcp-servers:test'
+          fail-build: false
+          severity-cutoff: critical
+
+  sbom-generation:
+    name: Generate SBOM
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Generate SBOM with CycloneDX
+        run: |
+          npx @cyclonedx/cyclonedx-npm --output-file sbom.json --output-format JSON
+          npx @cyclonedx/cyclonedx-npm --output-file sbom.xml --output-format XML
+        continue-on-error: true
+
+      - name: Generate SBOM with Syft
+        uses: anchore/sbom-action@v0
+        with:
+          path: ./
+          artifact-name: sbom-syft.spdx.json
+
+      - name: Upload SBOM artifacts
+        uses: actions/upload-artifact@v3
+        with:
+          name: sbom-reports
+          path: |
+            sbom.json
+            sbom.xml
+            sbom-syft.spdx.json
+          retention-days: 90
+
+  security-report:
+    name: Security Summary
+    runs-on: ubuntu-latest
+    needs: [dependency-scan, snyk-scan, codeql-analysis, trivy-scan, secret-scan, license-scan, sast-scan, sbom-generation]
+    if: always()
+    timeout-minutes: 10
+
+    steps:
+      - name: Download all artifacts
+        uses: actions/download-artifact@v3
+        continue-on-error: true
+
+      - name: Generate security summary
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const results = {
+              dependency: '${{ needs.dependency-scan.result }}',
+              snyk: '${{ needs.snyk-scan.result }}',
+              codeql: '${{ needs.codeql-analysis.result }}',
+              trivy: '${{ needs.trivy-scan.result }}',
+              secrets: '${{ needs.secret-scan.result }}',
+              licenses: '${{ needs.license-scan.result }}',
+              sast: '${{ needs.sast-scan.result }}',
+              sbom: '${{ needs.sbom-generation.result }}'
+            };
+
+            const emoji = (result) => {
+              if (result === 'success') return '✅';
+              if (result === 'failure') return '❌';
+              if (result === 'skipped') return '⏭️';
+              return '⚠️';
+            };
+
+            const summary = `## 🔒 Security Scan Results
+
+            | Scan Type | Status |
+            |-----------|--------|
+            | Dependency Scan | ${emoji(results.dependency)} ${results.dependency} |
+            | Snyk Analysis | ${emoji(results.snyk)} ${results.snyk} |
+            | CodeQL | ${emoji(results.codeql)} ${results.codeql} |
+            | Trivy Scan | ${emoji(results.trivy)} ${results.trivy} |
+            | Secret Scanning | ${emoji(results.secrets)} ${results.secrets} |
+            | License Check | ${emoji(results.licenses)} ${results.licenses} |
+            | SAST | ${emoji(results.sast)} ${results.sast} |
+            | SBOM Generation | ${emoji(results.sbom)} ${results.sbom} |
+
+            **Scan Date:** ${new Date().toISOString()}
+            **Branch:** ${context.ref}
+            **Commit:** ${context.sha.substring(0, 7)}
+
+            [View detailed results](${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId})
+
+            ---
+            🔐 Security is everyone's responsibility. Please review and address any findings.
+            `;
+
+            core.summary.addRaw(summary).write();
+
+      - name: Comment on PR
+        if: github.event_name == 'pull_request'
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const results = {
+              dependency: '${{ needs.dependency-scan.result }}',
+              snyk: '${{ needs.snyk-scan.result }}',
+              codeql: '${{ needs.codeql-analysis.result }}',
+              trivy: '${{ needs.trivy-scan.result }}',
+              secrets: '${{ needs.secret-scan.result }}'
+            };
+
+            const emoji = (result) => result === 'success' ? '✅' : result === 'failure' ? '❌' : '⚠️';
+            const critical = Object.values(results).filter(r => r === 'failure').length;
+
+            const body = `### 🔒 Security Scan Results
+
+            ${emoji(results.dependency)} Dependency Scan
+            ${emoji(results.snyk)} Snyk Analysis
+            ${emoji(results.codeql)} CodeQL
+            ${emoji(results.trivy)} Trivy
+            ${emoji(results.secrets)} Secret Scanning
+
+            ${critical > 0 ? '⚠️ **Critical issues found!** Please review the security reports.' : '✅ No critical security issues detected.'}
+
+            [Details](${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId})`;
+
+            github.rest.issues.createComment({
+              issue_number: context.issue.number,
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              body: body
+            });
+        continue-on-error: true
+
+      - name: Create security issue on failure
+        if: needs.dependency-scan.result == 'failure' || needs.snyk-scan.result == 'failure' || needs.secret-scan.result == 'failure'
+        uses: actions/github-script@v7
+        with:
+          script: |
+            github.rest.issues.create({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              title: '🚨 Security Scan Failed',
+              body: `Security scans have detected critical issues.
+
+              **Run:** ${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}
+              **Branch:** ${context.ref}
+              **Commit:** ${context.sha.substring(0, 7)}
+
+              Please review the security reports and address the findings immediately.`,
+              labels: ['security', 'urgent']
+            });
+        continue-on-error: true

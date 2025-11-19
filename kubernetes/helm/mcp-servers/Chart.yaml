@@ -1,0 +1,27 @@
+apiVersion: v2
+name: mcp-servers
+description: A Helm chart for deploying Model Context Protocol (MCP) servers
+type: application
+version: 1.0.0
+appVersion: "1.0.0"
+
+keywords:
+  - mcp
+  - model-context-protocol
+  - ai
+  - llm
+  - context-servers
+
+home: https://github.com/modelcontextprotocol/servers
+sources:
+  - https://github.com/modelcontextprotocol/servers
+
+maintainers:
+  - name: MCP Team
+    email: team@example.com
+
+dependencies: []
+
+annotations:
+  category: AI/ML
+  licenses: MIT

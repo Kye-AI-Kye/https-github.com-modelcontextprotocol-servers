@@ -1,0 +1,33 @@
+{
+  "environment": "{{ environment }}",
+  "server": {
+    "port": {{ app_port }},
+    "host": "0.0.0.0",
+    "name": "{{ inventory_hostname }}"
+  },
+  "logging": {
+    "level": "{{ log_level | default('info') }}",
+    "directory": "/var/log/{{ project_name }}",
+    "maxFiles": 10,
+    "maxSize": "100m"
+  },
+  "security": {
+    "enableCors": {{ enable_cors | default(true) | lower }},
+    "corsOrigins": {{ cors_origins | default(['*']) | to_json }},
+    "enableRateLimiting": {{ enable_rate_limiting | default(true) | lower }},
+    "rateLimitWindowMs": {{ rate_limit_window | default(60000) }},
+    "rateLimitMaxRequests": {{ rate_limit_max | default(100) }}
+  },
+  "monitoring": {
+    "enabled": {{ enable_monitoring | default(true) | lower }},
+    "metricsPort": {{ metrics_port | default(9090) }},
+    "healthCheckPath": "/health",
+    "metricsPath": "/metrics"
+  },
+  "deployment": {
+    "deployedAt": "{{ ansible_date_time.iso8601 }}",
+    "deployedBy": "{{ ansible_user }}",
+    "version": "{{ app_version | default('unknown') }}",
+    "gitBranch": "{{ git_branch | default('unknown') }}"
+  }
+}

@@ -1,0 +1,87 @@
+{
+  "port": 3000,
+  "host": "localhost",
+  "logLevel": "info",
+  "authentication": {
+    "enabled": false,
+    "method": "apikey",
+    "apiKey": "your-secret-key",
+    "oauth": {
+      "clientId": "your-client-id",
+      "clientSecret": "your-client-secret",
+      "tokenUrl": "https://auth.example.com/token",
+      "scopes": ["read", "write"]
+    },
+    "mtls": {
+      "ca": "/path/to/ca.pem",
+      "cert": "/path/to/cert.pem",
+      "key": "/path/to/key.pem"
+    }
+  },
+  "routing": {
+    "strategy": "round-robin",
+    "timeout": 30000,
+    "retryAttempts": 3,
+    "retryDelay": 1000
+  },
+  "cache": {
+    "enabled": true,
+    "strategy": "lru",
+    "maxSize": "100MB",
+    "ttl": 300,
+    "warmupOnStart": false,
+    "persistToDisk": false,
+    "diskPath": "./.mcp-cache"
+  },
+  "connectionPool": {
+    "maxConnections": 10,
+    "minConnections": 2,
+    "idleTimeout": 30000,
+    "acquireTimeout": 5000
+  },
+  "batching": {
+    "enabled": false,
+    "maxBatchSize": 10,
+    "maxWaitTime": 100
+  },
+  "metrics": {
+    "enabled": false,
+    "prometheus": {
+      "enabled": false,
+      "port": 9090,
+      "path": "/metrics"
+    }
+  },
+  "cors": {
+    "origins": ["*"],
+    "credentials": true,
+    "maxAge": 86400
+  },
+  "rateLimiting": {
+    "enabled": false,
+    "windowMs": 60000,
+    "maxRequests": 100
+  },
+  "servers": {
+    "filesystem": {
+      "enabled": true,
+      "priority": 1,
+      "timeout": 10000
+    },
+    "database": {
+      "enabled": true,
+      "priority": 2,
+      "timeout": 15000
+    },
+    "git": {
+      "enabled": true,
+      "priority": 3,
+      "timeout": 5000
+    },
+    "api": {
+      "enabled": false,
+      "priority": 4,
+      "timeout": 20000
+    }
+  }
+}

@@ -1,0 +1,373 @@
+name: Publish to npm
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Tag to publish (e.g., v1.0.0)'
+        required: true
+        type: string
+      dist-tag:
+        description: 'npm dist-tag'
+        required: true
+        default: 'latest'
+        type: choice
+        options:
+          - latest
+          - next
+          - beta
+          - alpha
+
+env:
+  NODE_VERSION: '20.x'
+  REGISTRY_URL: 'https://registry.npmjs.org'
+
+permissions:
+  contents: read
+  packages: write
+  id-token: write
+
+jobs:
+  validate:
+    name: Validate Release
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      tag: ${{ steps.version.outputs.tag }}
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.inputs.tag || github.event.release.tag_name }}
+
+      - name: Extract version
+        id: version
+        run: |
+          if [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
+            TAG="${{ github.event.inputs.tag }}"
+          else
+            TAG="${{ github.event.release.tag_name }}"
+          fi
+
+          VERSION=${TAG#v}
+          echo "version=$VERSION" >> $GITHUB_OUTPUT
+          echo "tag=$TAG" >> $GITHUB_OUTPUT
+          echo "Version: $VERSION"
+          echo "Tag: $TAG"
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          registry-url: ${{ env.REGISTRY_URL }}
+          cache: 'npm'
+
+      - name: Verify package.json version
+        run: |
+          PKG_VERSION=$(node -p "require('./package.json').version")
+          if [[ "$PKG_VERSION" != "${{ steps.version.outputs.version }}" ]]; then
+            echo "Version mismatch: package.json ($PKG_VERSION) != tag (${{ steps.version.outputs.version }})"
+            exit 1
+          fi
+          echo "Version verified: $PKG_VERSION"
+
+      - name: Check if version exists on npm
+        run: |
+          PKG_NAME=$(node -p "require('./package.json').name")
+          if npm view "$PKG_NAME@${{ steps.version.outputs.version }}" version 2>/dev/null; then
+            echo "Version ${{ steps.version.outputs.version }} already exists on npm"
+            exit 1
+          fi
+          echo "Version ${{ steps.version.outputs.version }} is new"
+
+  build:
+    name: Build Package
+    runs-on: ubuntu-latest
+    needs: validate
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.validate.outputs.tag }}
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          registry-url: ${{ env.REGISTRY_URL }}
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run tests
+        run: npm test
+        env:
+          CI: true
+
+      - name: Build package
+        run: npm run build --if-present
+
+      - name: Create package tarball
+        run: npm pack
+
+      - name: Upload package artifact
+        uses: actions/upload-artifact@v3
+        with:
+          name: npm-package
+          path: '*.tgz'
+          retention-days: 7
+
+  test-package:
+    name: Test Package
+    runs-on: ${{ matrix.os }}
+    needs: build
+    timeout-minutes: 10
+
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+        node: ['18.x', '20.x']
+
+    steps:
+      - name: Setup Node.js ${{ matrix.node }}
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+
+      - name: Download package artifact
+        uses: actions/download-artifact@v3
+        with:
+          name: npm-package
+
+      - name: Test package installation
+        shell: bash
+        run: |
+          PACKAGE=$(ls *.tgz)
+          npm install -g "$PACKAGE"
+
+          # Test basic functionality
+          PKG_NAME=$(tar -xzOf "$PACKAGE" package/package.json | node -p "JSON.parse(require('fs').readFileSync('/dev/stdin')).name")
+          echo "Installed package: $PKG_NAME"
+
+          # Verify installation
+          npm list -g "$PKG_NAME" || echo "Package verification completed"
+
+  publish-npm:
+    name: Publish to npm
+    runs-on: ubuntu-latest
+    needs: [validate, build, test-package]
+    timeout-minutes: 10
+    environment:
+      name: npm-registry
+      url: https://www.npmjs.com/package/${{ needs.validate.outputs.version }}
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.validate.outputs.tag }}
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          registry-url: ${{ env.REGISTRY_URL }}
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build package
+        run: npm run build --if-present
+
+      - name: Publish to npm
+        run: |
+          if [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
+            DIST_TAG="${{ github.event.inputs.dist-tag }}"
+          else
+            VERSION="${{ needs.validate.outputs.version }}"
+            if [[ "$VERSION" =~ -alpha ]]; then
+              DIST_TAG="alpha"
+            elif [[ "$VERSION" =~ -beta ]]; then
+              DIST_TAG="beta"
+            elif [[ "$VERSION" =~ -rc ]]; then
+              DIST_TAG="next"
+            else
+              DIST_TAG="latest"
+            fi
+          fi
+
+          echo "Publishing with tag: $DIST_TAG"
+          npm publish --tag "$DIST_TAG" --access public --provenance
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+
+      - name: Verify publication
+        run: |
+          PKG_NAME=$(node -p "require('./package.json').name")
+          VERSION="${{ needs.validate.outputs.version }}"
+
+          # Wait for package to be available
+          for i in {1..10}; do
+            if npm view "$PKG_NAME@$VERSION" version 2>/dev/null; then
+              echo "Package successfully published!"
+              exit 0
+            fi
+            echo "Waiting for package to be available... (attempt $i/10)"
+            sleep 10
+          done
+
+          echo "Package verification timed out"
+          exit 1
+
+  publish-github:
+    name: Publish to GitHub Packages
+    runs-on: ubuntu-latest
+    needs: [validate, build, test-package]
+    timeout-minutes: 10
+    environment:
+      name: github-packages
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.validate.outputs.tag }}
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          registry-url: 'https://npm.pkg.github.com'
+          cache: 'npm'
+
+      - name: Update package.json for GitHub Packages
+        run: |
+          PKG_NAME=$(node -p "require('./package.json').name")
+          # Ensure package name includes scope for GitHub Packages
+          if [[ ! "$PKG_NAME" =~ ^@ ]]; then
+            SCOPED_NAME="@${{ github.repository_owner }}/$PKG_NAME"
+            node -e "const pkg=require('./package.json'); pkg.name='$SCOPED_NAME'; require('fs').writeFileSync('./package.json', JSON.stringify(pkg, null, 2));"
+          fi
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build package
+        run: npm run build --if-present
+
+      - name: Publish to GitHub Packages
+        run: npm publish
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  create-docs:
+    name: Generate Documentation
+    runs-on: ubuntu-latest
+    needs: [validate, publish-npm]
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.validate.outputs.tag }}
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Generate API documentation
+        run: |
+          npm run docs --if-present || npx typedoc --out docs src/
+        continue-on-error: true
+
+      - name: Deploy documentation to GitHub Pages
+        if: hashFiles('docs/**') != ''
+        uses: peaceiris/actions-gh-pages@v3
+        with:
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          publish_dir: ./docs
+          destination_dir: ${{ needs.validate.outputs.version }}
+
+  notify:
+    name: Notify Publication
+    runs-on: ubuntu-latest
+    needs: [validate, publish-npm, publish-github]
+    if: always()
+
+    steps:
+      - name: Create announcement issue
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const version = '${{ needs.validate.outputs.version }}';
+            const success = '${{ needs.publish-npm.result }}' === 'success';
+
+            if (success) {
+              github.rest.issues.create({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                title: `📦 Version ${version} published to npm`,
+                body: `Version **${version}** has been successfully published!
+
+                **Install:**
+                \`\`\`bash
+                npm install ${context.repo.repo}@${version}
+                \`\`\`
+
+                **Links:**
+                - [npm package](https://www.npmjs.com/package/${context.repo.repo}/v/${version})
+                - [GitHub Release](${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/releases/tag/v${version})
+                - [Documentation](https://${context.repo.owner}.github.io/${context.repo.repo}/${version})
+
+                **Changes:**
+                See the [release notes](${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/releases/tag/v${version}) for details.
+                `,
+                labels: ['release', 'published']
+              });
+            }
+
+      - name: Notify Slack
+        if: vars.SLACK_ENABLED == 'true'
+        uses: slackapi/slack-github-action@v1
+        with:
+          payload: |
+            {
+              "text": "📦 New release published: ${{ needs.validate.outputs.version }}",
+              "blocks": [
+                {
+                  "type": "section",
+                  "text": {
+                    "type": "mrkdwn",
+                    "text": "*New Release Published*\n\nVersion: `${{ needs.validate.outputs.version }}`\nStatus: ${{ needs.publish-npm.result }}\n\nInstall: `npm install ${{ github.event.repository.name }}@${{ needs.validate.outputs.version }}`"
+                  }
+                }
+              ]
+            }
+        env:
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+        continue-on-error: true
+
+      - name: Notify Discord
+        if: vars.DISCORD_ENABLED == 'true'
+        uses: sarisia/actions-status-discord@v1
+        with:
+          webhook: ${{ secrets.DISCORD_WEBHOOK }}
+          title: "📦 New release: ${{ needs.validate.outputs.version }}"
+          description: "Published to npm"
+          url: "https://www.npmjs.com/package/${{ github.event.repository.name }}"
+        continue-on-error: true

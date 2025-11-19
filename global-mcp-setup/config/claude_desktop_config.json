@@ -1,0 +1,85 @@
+{
+  "mcpServers": {
+    "filesystem": {
+      "command": "node",
+      "args": ["$MCP_HOME/servers/filesystem/dist/index.js"],
+      "env": {},
+      "enabled": true
+    },
+    "git": {
+      "command": "node",
+      "args": ["$MCP_HOME/servers/git/dist/index.js"],
+      "env": {},
+      "enabled": true
+    },
+    "github": {
+      "command": "node",
+      "args": ["$MCP_HOME/servers/github/dist/index.js"],
+      "env": {
+        "GITHUB_TOKEN": ""
+      },
+      "enabled": false,
+      "requiresConfig": true
+    },
+    "postgres": {
+      "command": "node",
+      "args": ["$MCP_HOME/servers/postgres/dist/index.js"],
+      "env": {
+        "POSTGRES_CONNECTION_STRING": ""
+      },
+      "enabled": false,
+      "requiresConfig": true
+    },
+    "sqlite": {
+      "command": "node",
+      "args": ["$MCP_HOME/servers/sqlite/dist/index.js"],
+      "env": {},
+      "enabled": false
+    },
+    "brave-search": {
+      "command": "node",
+      "args": ["$MCP_HOME/servers/brave-search/dist/index.js"],
+      "env": {
+        "BRAVE_API_KEY": ""
+      },
+      "enabled": false,
+      "requiresConfig": true
+    },
+    "memory": {
+      "command": "node",
+      "args": ["$MCP_HOME/servers/memory/dist/index.js"],
+      "env": {},
+      "enabled": false
+    },
+    "puppeteer": {
+      "command": "node",
+      "args": ["$MCP_HOME/servers/puppeteer/dist/index.js"],
+      "env": {},
+      "enabled": false
+    },
+    "slack": {
+      "command": "node",
+      "args": ["$MCP_HOME/servers/slack/dist/index.js"],
+      "env": {
+        "SLACK_BOT_TOKEN": "",
+        "SLACK_TEAM_ID": ""
+      },
+      "enabled": false,
+      "requiresConfig": true
+    },
+    "google-drive": {
+      "command": "node",
+      "args": ["$MCP_HOME/servers/google-drive/dist/index.js"],
+      "env": {
+        "GOOGLE_DRIVE_CREDENTIALS": ""
+      },
+      "enabled": false,
+      "requiresConfig": true
+    }
+  },
+  "globalSettings": {
+    "mcpHome": "$MCP_HOME",
+    "logLevel": "info",
+    "autoUpdate": false
+  }
+}

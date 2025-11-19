@@ -1,0 +1,42 @@
+[Unit]
+Description={{ project_name | capitalize }} Application
+Documentation=https://github.com/modelcontextprotocol/servers
+After=network.target
+
+[Service]
+Type=simple
+User={{ app_user }}
+Group={{ app_user }}
+WorkingDirectory={{ project_dir }}
+
+# Environment
+Environment="NODE_ENV={{ environment }}"
+Environment="PORT={{ app_port }}"
+EnvironmentFile={{ project_dir }}/.env
+
+# Start command
+ExecStart=/usr/bin/node {{ project_dir }}/dist/index.js
+
+# Restart policy
+Restart=always
+RestartSec=10
+KillMode=process
+
+# Security
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths={{ project_dir }} /var/log/{{ project_name }}
+
+# Logging
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier={{ project_name }}
+
+# Resource limits
+LimitNOFILE=65536
+LimitNPROC=4096
+
+[Install]
+WantedBy=multi-user.target

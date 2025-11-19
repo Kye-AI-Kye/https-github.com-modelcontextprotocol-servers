@@ -1,0 +1,118 @@
+{
+  "version": "1.0.0",
+  "servers": {
+    "filesystem": {
+      "enabled": true,
+      "scope": "repository",
+      "env": {
+        "ALLOWED_DIRECTORIES": "${REPO_ROOT}"
+      },
+      "args": [],
+      "inheritGlobal": true
+    },
+    "git": {
+      "enabled": true,
+      "scope": "repository",
+      "env": {
+        "GIT_REPOSITORY": "${REPO_ROOT}"
+      },
+      "args": [],
+      "inheritGlobal": true
+    },
+    "github": {
+      "enabled": false,
+      "scope": "repository",
+      "env": {
+        "GITHUB_TOKEN": "${GITHUB_TOKEN}",
+        "GITHUB_REPOSITORY": ""
+      },
+      "args": [],
+      "inheritGlobal": true,
+      "requiresConfig": true
+    },
+    "postgres": {
+      "enabled": false,
+      "scope": "project",
+      "env": {
+        "POSTGRES_CONNECTION_STRING": "${POSTGRES_CONNECTION_STRING}"
+      },
+      "args": [],
+      "inheritGlobal": true,
+      "requiresConfig": true
+    },
+    "sqlite": {
+      "enabled": false,
+      "scope": "repository",
+      "env": {
+        "SQLITE_DB_PATH": "${REPO_ROOT}"
+      },
+      "args": [],
+      "inheritGlobal": true
+    },
+    "brave-search": {
+      "enabled": false,
+      "scope": "global",
+      "env": {
+        "BRAVE_API_KEY": "${BRAVE_API_KEY}"
+      },
+      "args": [],
+      "inheritGlobal": true,
+      "requiresConfig": true
+    },
+    "memory": {
+      "enabled": false,
+      "scope": "repository",
+      "env": {
+        "MEMORY_STORAGE_PATH": "${REPO_ROOT}/.mcp/memory"
+      },
+      "args": [],
+      "inheritGlobal": true
+    },
+    "puppeteer": {
+      "enabled": false,
+      "scope": "global",
+      "env": {},
+      "args": [],
+      "inheritGlobal": true
+    },
+    "slack": {
+      "enabled": false,
+      "scope": "global",
+      "env": {
+        "SLACK_BOT_TOKEN": "${SLACK_BOT_TOKEN}",
+        "SLACK_TEAM_ID": "${SLACK_TEAM_ID}"
+      },
+      "args": [],
+      "inheritGlobal": true,
+      "requiresConfig": true
+    },
+    "google-drive": {
+      "enabled": false,
+      "scope": "global",
+      "env": {
+        "GOOGLE_DRIVE_CREDENTIALS": "${GOOGLE_DRIVE_CREDENTIALS}"
+      },
+      "args": [],
+      "inheritGlobal": true,
+      "requiresConfig": true
+    }
+  },
+  "overrides": {
+    "description": "Per-repository server configuration overrides",
+    "examples": {
+      "filesystem": {
+        "comment": "Override to restrict filesystem access to specific directories",
+        "env": {
+          "ALLOWED_DIRECTORIES": "${REPO_ROOT}/src,${REPO_ROOT}/docs"
+        }
+      },
+      "github": {
+        "comment": "Configure GitHub server for this repository",
+        "enabled": true,
+        "env": {
+          "GITHUB_REPOSITORY": "owner/repo-name"
+        }
+      }
+    }
+  }
+}

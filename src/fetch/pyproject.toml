@@ -1,0 +1,29 @@
+[project]
+name = "mcp-server-fetch"
+version = "0.6.2"
+description = "MCP server for fetching web content"
+readme = "README.md"
+requires-python = ">=3.10"
+authors = [
+    { name = "Anthropic, PBC", email = "support@anthropic.com" }
+]
+license = { text = "MIT" }
+dependencies = [
+    "mcp>=1.0.0",
+    "httpx>=0.25.0",
+    "beautifulsoup4>=4.12.0",
+    "markdownify>=0.11.0",
+]
+
+[project.scripts]
+mcp-server-fetch = "mcp_server_fetch:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.uv]
+dev-dependencies = [
+    "pytest>=7.4.0",
+    "pytest-asyncio>=0.21.0",
+]

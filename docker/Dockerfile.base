@@ -1,0 +1,39 @@
+# Base image for all MCP servers
+# Multi-stage build for optimal size and security
+
+FROM node:20-alpine AS base
+
+# Install security updates and required dependencies
+RUN apk update && \
+    apk upgrade && \
+    apk add --no-cache \
+        dumb-init \
+        tini \
+        ca-certificates \
+        tzdata && \
+    rm -rf /var/cache/apk/*
+
+# Create non-root user for security
+RUN addgroup -g 1001 -S mcp && \
+    adduser -u 1001 -S mcp -G mcp
+
+# Set working directory
+WORKDIR /app
+
+# Install pnpm for better monorepo support
+RUN npm install -g pnpm@8
+
+# Set default environment variables
+ENV NODE_ENV=production \
+    NODE_OPTIONS="--max-old-space-size=2048" \
+    TZ=UTC
+
+# Health check script
+COPY docker/scripts/health-check.sh /usr/local/bin/health-check
+RUN chmod +x /usr/local/bin/health-check
+
+# Use tini as init system for proper signal handling
+ENTRYPOINT ["/sbin/tini", "--"]
+
+# Default command (override in derived images)
+CMD ["node", "dist/index.js"]

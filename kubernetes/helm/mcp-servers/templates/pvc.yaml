@@ -1,0 +1,26 @@
+{{- range $serverName, $server := .Values.servers }}
+{{- if and $server.enabled (or $.Values.persistence.enabled $server.persistence.enabled) }}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ include "mcp-servers.fullname" $ }}-{{ $serverName }}
+  namespace: {{ $.Values.namespace.name }}
+  labels:
+    {{- include "mcp-servers.labels" $ | nindent 4 }}
+    app.kubernetes.io/component: {{ $serverName }}
+  {{- with $.Values.persistence.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  accessModes:
+    - {{ $.Values.persistence.accessMode }}
+  {{- if or $.Values.persistence.storageClass $.Values.global.storageClass }}
+  storageClassName: {{ $.Values.persistence.storageClass | default $.Values.global.storageClass }}
+  {{- end }}
+  resources:
+    requests:
+      storage: {{ $server.persistence.size | default $.Values.persistence.size }}
+{{- end }}
+{{- end }}

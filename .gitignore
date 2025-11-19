@@ -1,0 +1,119 @@
+# Environment variables and secrets
+.env
+.env.local
+.env.*.local
+.env.development
+.env.production
+.env.test
+
+# Sensitive files
+*.secret
+*.key
+*.pem
+credentials.json
+secrets.json
+
+# MCP configurations with potential secrets
+# Uncomment if your configs contain hardcoded secrets
+# .claude/mcp_config.json
+# .vscode/mcp_settings.json
+
+# Logs
+*.log
+logs/
+*.log.*
+
+# OS files
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+*~
+
+# IDE files
+.vscode/
+.idea/
+*.sublime-project
+*.sublime-workspace
+
+# Node.js
+node_modules/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+package-lock.json
+yarn.lock
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+venv/
+env/
+ENV/
+.pytest_cache/
+
+# Database files (if using local SQLite for testing)
+*.db
+*.sqlite
+*.sqlite3
+
+# Backup files
+*.bak
+*.backup
+*.old
+
+# Temporary files
+tmp/
+temp/
+*.tmp
+
+# Configuration backups
+config.backup.*
+mcp_config.backup.*
+
+# Editor directories and files
+.cache
+.sass-cache
+
+# Testing
+.coverage
+htmlcov/
+.tox/
+coverage/
+.nyc_output/
+test-results/
+playwright-report/
+junit.xml
+*.lcov
+vitest-results.json
+benchmark-results.json
+
+# Build artifacts
+dist/
+build/
+*.egg-info/
+*.tsbuildinfo
+
+# SonarQube
+.scannerwork/
+
+# macOS Keychain exports
+*.keychain-db
+
+# AWS
+.aws/credentials
+
+# Google Cloud
+gcloud-service-key.json
+
+# MCP Setup System - Local configurations
+.mcp/local.json
+.mcp/secrets.json
+.mcp/logs/
+*.mcp.local
+
+# Claude Desktop config backups
+claude_desktop_config.json.backup.*
